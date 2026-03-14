@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>First Three.js Project</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <canvas class="webgl"></canvas>
+    <div id="hud" class="hud">
+        <div class="hud-row">
+            <span id="status-text" class="status-text">Playing</span>
+        </div>
+        <div class="hud-row">
+            <span id="boat-side-text">Boat on: Left</span>
+        </div>
+        <div class="hud-row">
+            <span id="selected-text">Selected: none</span>
+        </div>
+        <div class="hud-row hud-buttons">
+            <button type="button" id="travel-btn" class="hud-btn">Travel</button>
+            <button type="button" id="restart-btn" class="hud-btn">Restart</button>
+        </div>
+        <div id="feedback-text" class="feedback-text" aria-live="polite"></div>
+    </div>
+    <script type="module" src="./script.js"></script>
+</body>
+</html>
