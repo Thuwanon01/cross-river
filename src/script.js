@@ -146,7 +146,7 @@ function createScene() {
 function createCamera(canvas) {
   const aspect = state.sizes.width / state.sizes.height || 16 / 9
   const camera = new THREE.PerspectiveCamera(45, aspect, 0.1, 100)
-  camera.position.set(0, 10, 26)
+  camera.position.set(0, 14, 36)
   camera.lookAt(0, 0, 0)
   state.camera = camera
   return camera
@@ -576,9 +576,9 @@ function updateCameraForViewport() {
 
   const isPortrait = state.sizes.height > state.sizes.width
   if (isPortrait) {
-    state.camera.position.set(0, 14, 30)
+    state.camera.position.set(0, 18, 42)
   } else {
-    state.camera.position.set(0, 10, 26)
+    state.camera.position.set(0, 14, 36)
   }
   state.camera.lookAt(0, 0, 0)
 }
@@ -601,8 +601,8 @@ function onResize(canvas) {
 function getBaseCameraPose() {
   const isPortrait = state.sizes.height > state.sizes.width
   const position = isPortrait
-    ? new THREE.Vector3(0, 14, 30)
-    : new THREE.Vector3(0, 12, 28)
+    ? new THREE.Vector3(0, 18, 42)
+    : new THREE.Vector3(0, 14, 36)
   const target = new THREE.Vector3(0, 0, 0)
   return { position, target }
 }
@@ -653,8 +653,8 @@ function createControls(camera, canvas) {
   const controls = new OrbitControls(camera, canvas)
   controls.enableDamping = true
   controls.dampingFactor = 0.05
-  controls.minDistance = 12
-  controls.maxDistance = 45
+  controls.minDistance = 20
+  controls.maxDistance = 70
   controls.maxPolarAngle = Math.PI * 0.4
   controls.minPolarAngle = Math.PI * 0.15
   controls.target.set(0, 0, 0)
