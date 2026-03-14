@@ -2,6 +2,14 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
+// Import GLB URLs so Vite includes them in the build (fixes 404 on GitHub Pages)
+import wolfUrl from './assets/wolf.glb?url'
+import sheepUrl from './assets/sheep.glb?url'
+import carrotUrl from './assets/carrot.glb?url'
+import boatUrl from './assets/boat.glb?url'
+// Human (player in boat): optional – add human.glb to src/assets; else placeholder is used
+const humanUrl = (import.meta.env.BASE_URL ?? '/') + 'assets/human.glb'
+
 // ---------------------------------------------------------------------------
 // State (for resize and animation)
 // ---------------------------------------------------------------------------
@@ -12,7 +20,7 @@ const state = {
   renderer: null,
   controls: null,
   animationId: null,
-  /** Loaded or placeholder game entities: wolf, sheep, carrot, boat */
+  /** Loaded or placeholder game entities: wolf, sheep, carrot, boat, human (stands in boat) */
   models: null,
   /** River-crossing game state: leftBank, rightBank, boatSide, boatCargo, gameStatus */
   gameState: null,
@@ -24,28 +32,31 @@ const state = {
   moveAnimations: [],
   cameraFocusAlpha: 0,
   cameraFocusTargetAlpha: 0,
+  /** Group containing field + all objects; rotated around X so the full field tilts toward camera */
+  gameGroup: null,
 }
 
 // ---------------------------------------------------------------------------
-// Asset paths: GLTF/GLB files in src/assets/ (see src/assets/README.md for how to download free models and add wolf.glb, sheep.glb, carrot.glb, boat.glb)
+// Asset paths: imported via ?url so Vite emits them and URLs work in production (e.g. GitHub Pages)
 // ---------------------------------------------------------------------------
-const ASSET_BASE = new URL('./assets/', import.meta.url).href.replace(/\/?$/, '/')
 const MODEL_PATHS = {
-  wolf: new URL('wolf.glb', ASSET_BASE).href,
-  sheep: new URL('sheep.glb', ASSET_BASE).href,
-  carrot: new URL('carrot.glb', ASSET_BASE).href,
-  boat: new URL('boat.glb', ASSET_BASE).href,
+  wolf: wolfUrl,
+  sheep: sheepUrl,
+  carrot: carrotUrl,
+  boat: boatUrl,
+  human: humanUrl,
 }
 
 /** Base target size for model normalization */
-const MODEL_TARGET_SIZE = 1.2
+const MODEL_TARGET_SIZE = 1.8
 
 /** Per-entity scale targets to better match desired visual proportions */
 const ENTITY_TARGET_SIZE = {
-  wolf: 2.0,
-  sheep: 1.0,
-  carrot: 1.0,
-  boat: 5.0,
+  wolf: 5.0,
+  sheep: 2,
+  carrot: 2,
+  boat: 11,
+  human: 3.0,
 }
 
 // ---------------------------------------------------------------------------
@@ -119,9 +130,11 @@ function applyRules(g) {
 // ---------------------------------------------------------------------------
 // Scene
 // ---------------------------------------------------------------------------
+const FALLBACK_BG_COLOR = 0x87ceeb
+
 function createScene() {
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(0x87ceeb)
+  scene.background = new THREE.Color(FALLBACK_BG_COLOR)
   state.scene = scene
   return scene
 }
@@ -131,8 +144,8 @@ function createScene() {
 // ---------------------------------------------------------------------------
 function createCamera(canvas) {
   const aspect = state.sizes.width / state.sizes.height || 16 / 9
-  const camera = new THREE.PerspectiveCamera(50, aspect, 0.1, 100)
-  camera.position.set(0, 4, 8)
+  const camera = new THREE.PerspectiveCamera(45, aspect, 0.1, 100)
+  camera.position.set(0, 10, 26)
   camera.lookAt(0, 0, 0)
   state.camera = camera
   return camera
@@ -142,42 +155,56 @@ function createCamera(canvas) {
 // Lights
 // ---------------------------------------------------------------------------
 function createLights(scene) {
-  const ambient = new THREE.AmbientLight(0xffffff, 0.6)
+  const ambient = new THREE.AmbientLight(0xffffff, 1.0)
   scene.add(ambient)
 
-  const directional = new THREE.DirectionalLight(0xffffff, 0.8)
+  const directional = new THREE.DirectionalLight(0xffffff, 1.2)
   directional.position.set(8, 15, 8)
   directional.castShadow = true
   directional.shadow.mapSize.set(1024, 1024)
   directional.shadow.camera.near = 0.5
   directional.shadow.camera.far = 50
-  directional.shadow.camera.left = -15
-  directional.shadow.camera.right = 15
-  directional.shadow.camera.top = 15
-  directional.shadow.camera.bottom = -15
+  directional.shadow.camera.left = -28
+  directional.shadow.camera.right = 28
+  directional.shadow.camera.top = 20
+  directional.shadow.camera.bottom = -20
   scene.add(directional)
+
+  const hemisphere = new THREE.HemisphereLight(0x87ceeb, 0x6b8e6b, 0.5)
+  scene.add(hemisphere)
 }
 
 // ---------------------------------------------------------------------------
 // Environment: left bank, river, right bank
 // ---------------------------------------------------------------------------
 const ENV = {
-  bankWidth: 6,
-  bankDepth: 8,
-  riverWidth: 10,
-  riverDepth: 8,
+  bankWidth: 14,
+  bankDepth: 18,
+  riverWidth: 22,
+  riverDepth: 18,
   bankElevation: 0.1,
 }
 
 // Bank layout: positions for entities and boat (used for sync and placement)
 const leftBankCenterX = -(ENV.bankWidth / 2 + ENV.riverWidth / 2)
 const rightBankCenterX = ENV.bankWidth / 2 + ENV.riverWidth / 2
+/** Boat stays in river: travels between left and right end of river only */
+const leftRiverEdgeX = -ENV.riverWidth / 4
+const rightRiverEdgeX = ENV.riverWidth / 4
 const bankY = ENV.bankElevation
-const ENTITY_OFFSETS = { wolf: -1.35, sheep: 0.15, carrot: 1.3 }
-const ENTITY_Z = -1
-const BOAT_Z = 1.5
+const ENTITY_OFFSETS = { wolf: -3.2, sheep: 0, carrot: 3.2 }
+const ENTITY_Z = 1.5
+const BOAT_Z = -1
 const BOAT_CARGO_Z = BOAT_Z
 const BOAT_CARGO_Y = 0.35
+/** Human stands in boat: height offset above boat deck */
+const HUMAN_IN_BOAT_Y = 0.5
+/** Offset from boat center: human at tail (stern), cargo at head (bow). Boat has rotation.y = π/2 so length is along X. */
+const BOAT_TAIL_OFFSET = -2
+const BOAT_HEAD_OFFSET = -2
+/** Tilt the field (banks + river) toward camera so you see more of the full layout; degrees around X */
+const FIELD_TILT_X_DEG = 22
+const FIELD_TILT_X = (FIELD_TILT_X_DEG * Math.PI) / 180
 
 /**
  * Updates 3D positions of all entities and boat from game state.
@@ -201,9 +228,15 @@ function syncPositionsFromGameState(g) {
   })
 
   const boat = state.models.boat
-  const boatCenterX = g.boatSide === 'left' ? leftBankCenterX : rightBankCenterX
+  const boatCenterX = g.boatSide === 'left' ? leftRiverEdgeX : rightRiverEdgeX
   placeEntityOnGround(boat, boatCenterX, BOAT_Z, bankY)
   boat.rotation.y = Math.PI * 0.5
+
+  const human = state.models.human
+  if (human) {
+    human.position.set(boatCenterX + BOAT_TAIL_OFFSET, boat.position.y + HUMAN_IN_BOAT_Y, BOAT_Z)
+    human.rotation.y = Math.PI * 0.5
+  }
 }
 
 /**
@@ -213,7 +246,7 @@ function syncPositionsFromGameState(g) {
 function getBoatCargoPosition() {
   if (!state.models?.boat) return null
   return new THREE.Vector3(
-    state.models.boat.position.x,
+    state.models.boat.position.x - BOAT_HEAD_OFFSET,
     state.models.boat.position.y + BOAT_CARGO_Y,
     BOAT_CARGO_Z
   )
@@ -264,36 +297,77 @@ function animateEntityToBoat(entityType) {
   animateObjectPosition(entity, boatCargoPos)
 }
 
-function createEnvironment(scene) {
+function createEnvironment(parent) {
   const { bankWidth, bankDepth, riverWidth, riverDepth, bankElevation } = ENV
   const halfRiver = riverWidth / 2
   const halfDepth = riverDepth / 2
 
-  // Left bank (green)
+  // Left bank (grass) – fallback color if no texture
   const leftBankGeo = new THREE.BoxGeometry(bankWidth, bankElevation, bankDepth)
   const leftBankMat = new THREE.MeshStandardMaterial({ color: 0x2d5a27 })
   const leftBank = new THREE.Mesh(leftBankGeo, leftBankMat)
   leftBank.position.set(-(bankWidth / 2 + halfRiver), bankElevation / 2, 0)
   leftBank.receiveShadow = true
-  scene.add(leftBank)
+  parent.add(leftBank)
 
-  // River (blue, slightly below banks)
+  // River – fallback color if no texture
   const riverGeo = new THREE.BoxGeometry(riverWidth, bankElevation * 0.5, riverDepth)
   const riverMat = new THREE.MeshStandardMaterial({ color: 0x1e90ff })
   const river = new THREE.Mesh(riverGeo, riverMat)
   river.position.set(0, -bankElevation * 0.25, 0)
   river.receiveShadow = true
-  scene.add(river)
+  parent.add(river)
 
-  // Right bank (green)
+  // Right bank (grass)
   const rightBankGeo = new THREE.BoxGeometry(bankWidth, bankElevation, bankDepth)
   const rightBankMat = new THREE.MeshStandardMaterial({ color: 0x2d5a27 })
   const rightBank = new THREE.Mesh(rightBankGeo, rightBankMat)
   rightBank.position.set(bankWidth / 2 + halfRiver, bankElevation / 2, 0)
   rightBank.receiveShadow = true
-  scene.add(rightBank)
+  parent.add(rightBank)
 
-  return { leftBank, river, rightBank }
+  return { leftBank, river, rightBank, leftBankMat, riverMat, rightBankMat }
+}
+
+// ---------------------------------------------------------------------------
+// Texture loading: river and grass (see static/textures/README.md)
+// Load images from static/textures/ so you can add river.jpg and grass.jpg without changing code.
+// ---------------------------------------------------------------------------
+const textureLoader = new THREE.TextureLoader()
+
+function applyTexture(material, texture, repeatX = 1, repeatY = 1) {
+  if (!texture) return
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(repeatX, repeatY)
+  texture.colorSpace = THREE.SRGBColorSpace
+  material.map = texture
+  material.needsUpdate = true
+}
+
+/**
+ * Load river and grass textures from static/textures/ and apply to environment.
+ * If files are missing, materials keep their fallback color.
+ * @param {{ leftBankMat, riverMat, rightBankMat }} envMats - materials from createEnvironment
+ */
+function loadEnvironmentTextures(envMats) {
+  const base = (import.meta.env.BASE_URL ?? '/').replace(/\/?$/, '/')
+  const { leftBankMat, riverMat, rightBankMat } = envMats
+
+  textureLoader.load(
+    base + 'textures/river.jpg',
+    (tex) => applyTexture(riverMat, tex, 1, 1),
+    undefined,
+    () => console.warn('[Textures] river.jpg not found. Add it to static/textures/ for a water texture.')
+  )
+  textureLoader.load(
+    base + 'textures/grass.jpg',
+    (tex) => {
+      applyTexture(leftBankMat, tex, 3, 2)
+      applyTexture(rightBankMat, tex, 3, 2)
+    },
+    undefined,
+    () => console.warn('[Textures] grass.jpg not found. Add it to static/textures/ for grass banks.')
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +385,7 @@ gltfLoader.register(() => ({
 
 /**
  * Creates a placeholder mesh when a GLTF asset is missing or fails to load.
- * @param {'wolf'|'sheep'|'carrot'|'boat'} type
+ * @param {'wolf'|'sheep'|'carrot'|'boat'|'human'} type
  * @returns {THREE.Group}
  */
 function createPlaceholder(type) {
@@ -324,6 +398,7 @@ function createPlaceholder(type) {
     sheep: 0xf5f5f5,
     carrot: 0xed9121,
     boat: 0x8b4513,
+    human: 0x4a90a4,
   }
   const color = colors[type] ?? 0x888888
 
@@ -341,15 +416,36 @@ function createPlaceholder(type) {
     case 'boat':
       geometry = new THREE.BoxGeometry(1.2, 0.25, 0.5)
       break
+    case 'human': {
+      // Simple standing figure: cylinder body + sphere head
+      const bodyGeo = new THREE.CylinderGeometry(0.2, 0.22, 0.5, 8)
+      const bodyMat = new THREE.MeshStandardMaterial({ color })
+      const body = new THREE.Mesh(bodyGeo, bodyMat)
+      body.position.y = 0.25
+      body.castShadow = true
+      body.receiveShadow = true
+      group.add(body)
+      const headGeo = new THREE.SphereGeometry(0.18, 12, 8)
+      const headMat = new THREE.MeshStandardMaterial({ color: 0xe8c4a0 })
+      const head = new THREE.Mesh(headGeo, headMat)
+      head.position.y = 0.56
+      head.castShadow = true
+      head.receiveShadow = true
+      group.add(head)
+      geometry = null
+      break
+    }
     default:
       geometry = new THREE.BoxGeometry(0.5, 0.5, 0.5)
   }
 
-  const material = new THREE.MeshStandardMaterial({ color })
-  const mesh = new THREE.Mesh(geometry, material)
-  mesh.castShadow = true
-  mesh.receiveShadow = true
-  group.add(mesh)
+  if (geometry) {
+    const material = new THREE.MeshStandardMaterial({ color })
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
   return group
 }
 
@@ -408,7 +504,7 @@ function placeEntityOnGround(entity, x, z, groundY, extraY = 0) {
 /**
  * Loads a single GLTF model and normalizes its transform. On failure returns a placeholder.
  * @param {string} url
- * @param {'wolf'|'sheep'|'carrot'|'boat'} entityType
+ * @param {'wolf'|'sheep'|'carrot'|'boat'|'human'} entityType
  * @returns {Promise<THREE.Group>}
  */
 function loadModel(url, entityType) {
@@ -438,17 +534,18 @@ function loadModel(url, entityType) {
 }
 
 /**
- * Loads wolf, sheep, carrot, and boat (GLTF or placeholder). Normalizes transforms for loaded models.
- * @returns {Promise<{ wolf: THREE.Group, sheep: THREE.Group, carrot: THREE.Group, boat: THREE.Group }>}
+ * Loads wolf, sheep, carrot, boat, and human (GLTF or placeholder). Normalizes transforms for loaded models.
+ * @returns {Promise<{ wolf: THREE.Group, sheep: THREE.Group, carrot: THREE.Group, boat: THREE.Group, human: THREE.Group }>}
  */
 async function loadAllModels() {
-  const [wolf, sheep, carrot, boat] = await Promise.all([
+  const [wolf, sheep, carrot, boat, human] = await Promise.all([
     loadModel(MODEL_PATHS.wolf, 'wolf'),
     loadModel(MODEL_PATHS.sheep, 'sheep'),
     loadModel(MODEL_PATHS.carrot, 'carrot'),
     loadModel(MODEL_PATHS.boat, 'boat'),
+    loadModel(MODEL_PATHS.human, 'human'),
   ])
-  state.models = { wolf, sheep, carrot, boat }
+  state.models = { wolf, sheep, carrot, boat, human }
   return state.models
 }
 
@@ -478,9 +575,9 @@ function updateCameraForViewport() {
 
   const isPortrait = state.sizes.height > state.sizes.width
   if (isPortrait) {
-    state.camera.position.set(0, 14, 20)
+    state.camera.position.set(0, 14, 30)
   } else {
-    state.camera.position.set(0, 8, 10)
+    state.camera.position.set(0, 10, 26)
   }
   state.camera.lookAt(0, 0, 0)
 }
@@ -503,8 +600,8 @@ function onResize(canvas) {
 function getBaseCameraPose() {
   const isPortrait = state.sizes.height > state.sizes.width
   const position = isPortrait
-    ? new THREE.Vector3(0, 14, 20)
-    : new THREE.Vector3(0, 11, 12.8)
+    ? new THREE.Vector3(0, 14, 30)
+    : new THREE.Vector3(0, 12, 28)
   const target = new THREE.Vector3(0, 0, 0)
   return { position, target }
 }
@@ -518,7 +615,7 @@ function updateCameraFocus() {
 
   const boat = state.models.boat
   const focusTarget = new THREE.Vector3(boat.position.x, boat.position.y + 0.8, BOAT_Z)
-  const focusPos = new THREE.Vector3(boat.position.x, 8.5, 9.5)
+  const focusPos = new THREE.Vector3(boat.position.x, 10, 26)
 
   state.controls.target.lerp(focusTarget, 0.16)
   state.camera.position.lerp(focusPos, 0.16)
@@ -555,8 +652,8 @@ function createControls(camera, canvas) {
   const controls = new OrbitControls(camera, canvas)
   controls.enableDamping = true
   controls.dampingFactor = 0.05
-  controls.minDistance = 10
-  controls.maxDistance = 30
+  controls.minDistance = 12
+  controls.maxDistance = 45
   controls.maxPolarAngle = Math.PI * 0.4
   controls.minPolarAngle = Math.PI * 0.15
   controls.target.set(0, 0, 0)
@@ -643,7 +740,7 @@ function doTravel() {
 
   const fromSide = g.boatSide
   const toSide = fromSide === 'left' ? 'right' : 'left'
-  const targetBoatX = toSide === 'left' ? leftBankCenterX : rightBankCenterX
+  const targetBoatX = toSide === 'left' ? leftRiverEdgeX : rightRiverEdgeX
   const boatTargetPosition = new THREE.Vector3(
     targetBoatX,
     state.models.boat.position.y,
@@ -669,9 +766,17 @@ function doTravel() {
   }
 
   animateObjectPosition(state.models.boat, boatTargetPosition, 900, finishCrossing)
+  if (state.models.human) {
+    const humanTarget = new THREE.Vector3(
+      targetBoatX + BOAT_TAIL_OFFSET,
+      state.models.boat.position.y + HUMAN_IN_BOAT_Y,
+      BOAT_Z
+    )
+    animateObjectPosition(state.models.human, humanTarget, 900)
+  }
   if (cargo) {
     const cargoTarget = new THREE.Vector3(
-      targetBoatX,
+      targetBoatX - BOAT_HEAD_OFFSET,
       state.models.boat.position.y + BOAT_CARGO_Y,
       BOAT_CARGO_Z
     )
@@ -770,10 +875,15 @@ async function init() {
   setSizesFromCanvas(canvas)
 
   const scene = createScene()
+  state.gameGroup = new THREE.Group()
+  state.gameGroup.rotation.x = FIELD_TILT_X
+  scene.add(state.gameGroup)
+
   const camera = createCamera(canvas)
   updateCameraForViewport()
   createLights(scene)
-  createEnvironment(scene)
+  const env = createEnvironment(state.gameGroup)
+  loadEnvironmentTextures(env)
   const renderer = createRenderer(canvas)
   createControls(camera, canvas)
 
@@ -784,8 +894,8 @@ async function init() {
   applyRules(state.gameState)
   syncPositionsFromGameState(state.gameState)
 
-  const { wolf, sheep, carrot, boat } = state.models
-  scene.add(wolf, sheep, carrot, boat)
+  const { wolf, sheep, carrot, boat, human } = state.models
+  state.gameGroup.add(wolf, sheep, carrot, boat, human)
 
   setupInteraction(canvas)
   updateHUD()

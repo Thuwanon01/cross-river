@@ -1,9 +1,10 @@
-# How to Add 3D Models (Wolf, Sheep, Carrot, Boat)
+# How to Add 3D Models (Wolf, Sheep, Carrot, Boat, Human)
 
 This folder is where the game loads its characters and boat from.  
-**Expected files:** `wolf.glb`, `sheep.glb`, `carrot.glb`, `boat.glb`
+**Expected files:** `wolf.glb`, `sheep.glb`, `carrot.glb`, `boat.glb`, `human.glb`
 
-If a file is missing, the game uses a simple placeholder shape so you can keep playing.
+- **Human** = the player character standing in the boat (optional; a simple placeholder is used if missing).
+- If any other file is missing, the game uses a simple placeholder shape so you can keep playing.
 
 ---
 
