@@ -7,8 +7,9 @@ import wolfUrl from './assets/wolf.glb?url'
 import sheepUrl from './assets/sheep.glb?url'
 import carrotUrl from './assets/carrot.glb?url'
 import boatUrl from './assets/boat.glb?url'
+import humanUrl from './assets/human.glb?url'
 // Human (player in boat): optional – add human.glb to src/assets; else placeholder is used
-const humanUrl = (import.meta.env.BASE_URL ?? '/') + 'assets/human.glb'
+// const humanUrl = (import.meta.env.BASE_URL ?? '/') + 'assets/human.glb'
 
 // ---------------------------------------------------------------------------
 // State (for resize and animation)
